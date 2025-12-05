@@ -7,7 +7,7 @@ services:
       context: ./src/frontend
       dockerfile: ../../docker/app.Dockerfile
     ports:
-      - "3000:3000"
+      - "3001:3000"
     environment:
       - NEXT_PUBLIC_API_URL=http://backend:8000
       - NEXT_PUBLIC_MAPBOX_TOKEN=${MAPBOX_TOKEN}
@@ -19,7 +19,7 @@ services:
   backend:
     build:
       context: ./src/backend
-      dockerfile: ../../docker/app.Dockerfile
+      dockerfile: ../../docker/backend.Dockerfile
     ports:
       - "8000:8000"
     environment:
@@ -56,41 +56,40 @@ services:
     ports:
       - "8001:8000"
 
-  # LLM Inference Services
+  # LLM Inference Services (CPU versions for local testing)
   vllm:
     build:
-      context: ./src/ml
-      dockerfile: ../../docker/vllm.Dockerfile
+      context: .
+      dockerfile: ./docker/vllm-cpu.Dockerfile
     ports:
       - "8002:8000"
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
     environment:
-      - MODEL_NAME=meta-llama/Llama-2-13b-chat-hf
-      - HF_TOKEN=${HF_TOKEN}
-    volumes:
-      - model_cache:/root/.cache/huggingface
+      - MODEL_NAME=gpt2
+    # Note: For GPU support, use vllm.Dockerfile and uncomment GPU config below
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
 
   tgi:
-    image: ghcr.io/huggingface/text-generation-inference:latest
+    build:
+      context: .
+      dockerfile: ./docker/tgi-cpu.Dockerfile
     ports:
       - "8003:80"
     environment:
-      - MODEL_ID=meta-llama/Llama-2-70b-chat-hf
-      - HF_TOKEN=${HF_TOKEN}
-      - NUM_SHARD=4
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+      - MODEL_ID=gpt2
+    # Note: For GPU support, use original TGI image and uncomment GPU config below
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
 
   # Scraping Orchestrator
   orchestrator:
