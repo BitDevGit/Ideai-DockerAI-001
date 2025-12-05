@@ -1,0 +1,110 @@
+version: '3.8'
+
+services:
+  # Frontend Application
+  frontend:
+    build:
+      context: ./src/frontend
+      dockerfile: ../../docker/app.Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://backend:8000
+      - NEXT_PUBLIC_MAPBOX_TOKEN=${MAPBOX_TOKEN}
+    depends_on:
+      - backend
+      - redis
+
+  # Backend API
+  backend:
+    build:
+      context: ./src/backend
+      dockerfile: ../../docker/app.Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=redis://redis:6379
+      - PINECONE_API_KEY=${PINECONE_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - postgres
+      - redis
+      - chromadb
+
+  # Database Layer
+  postgres:
+    image: postgres:15
+    environment:
+      - POSTGRES_DB=${DB_NAME}
+      - POSTGRES_USER=${DB_USER}
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  chromadb:
+    image: chromadb/chroma:latest
+    ports:
+      - "8001:8000"
+
+  # LLM Inference Services
+  vllm:
+    build:
+      context: ./src/ml
+      dockerfile: ../../docker/vllm.Dockerfile
+    ports:
+      - "8002:8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      - MODEL_NAME=meta-llama/Llama-2-13b-chat-hf
+      - HF_TOKEN=${HF_TOKEN}
+    volumes:
+      - model_cache:/root/.cache/huggingface
+
+  tgi:
+    image: ghcr.io/huggingface/text-generation-inference:latest
+    ports:
+      - "8003:80"
+    environment:
+      - MODEL_ID=meta-llama/Llama-2-70b-chat-hf
+      - HF_TOKEN=${HF_TOKEN}
+      - NUM_SHARD=4
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # Scraping Orchestrator
+  orchestrator:
+    build:
+      context: ./src/scraper
+      dockerfile: ../../docker/scraper.Dockerfile
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - DATABRICKS_HOST=${DATABRICKS_HOST}
+    depends_on:
+      - redis
+      - backend
+
+volumes:
+  postgres_data:
+  model_cache:
+
